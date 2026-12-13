@@ -105,7 +105,7 @@ struct ContentView: View {
         let fit = fitSize(size)
         ZStack {
             Color.black
-            LivePreview(store: cam.frames)
+            MetalPreview(renderer: cam.renderer)
             statusMessage
             if showGuide { GuideOverlay(template: template) }
             VStack {
@@ -362,23 +362,6 @@ struct ShutterStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-    }
-}
-
-/// The filtered camera feed, aspect-filled so the visible area matches the saved crop.
-struct LivePreview: View {
-    @ObservedObject var store: FrameStore
-
-    var body: some View {
-        GeometryReader { geo in
-            if let img = store.image {
-                Image(decorative: img, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-            }
-        }
     }
 }
 

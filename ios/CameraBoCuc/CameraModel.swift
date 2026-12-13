@@ -11,11 +11,6 @@ struct Shot: Identifiable {
     let filterName: String
 }
 
-/// Holds the latest filtered preview frame on its own, so 30 fps updates only redraw the preview.
-final class FrameStore: ObservableObject {
-    @Published var image: CGImage?
-}
-
 final class CameraModel: NSObject, ObservableObject {
     enum Status { case starting, running, denied, unavailable }
 
@@ -25,7 +20,7 @@ final class CameraModel: NSObject, ObservableObject {
     @Published var maxZoom: CGFloat = 10
     @Published var position: AVCaptureDevice.Position = .back
 
-    let frames = FrameStore()
+    let renderer = PreviewRenderer.make()
 
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "camera.session")
@@ -38,19 +33,12 @@ final class CameraModel: NSObject, ObservableObject {
     private var outputsAdded = false
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
 
-    private let lock = NSLock()
-    private var liveParams = FilterParams()
     private var pending: (aspect: CGFloat, params: FilterParams, completion: (UIImage?, UIImage?) -> Void)?
 
     // MARK: - Lifecycle
 
     func setFilter(_ p: FilterParams) {
-        lock.lock(); liveParams = p; lock.unlock()
-    }
-
-    private func currentParams() -> FilterParams {
-        lock.lock(); defer { lock.unlock() }
-        return liveParams
+        renderer?.setParams(p)
     }
 
     func start() {
@@ -87,6 +75,7 @@ final class CameraModel: NSObject, ObservableObject {
     func flip() {
         let newPos: AVCaptureDevice.Position = position == .back ? .front : .back
         position = newPos
+        renderer?.clear()
         sessionQueue.async { self.configure(position: newPos) }
     }
 
@@ -221,15 +210,7 @@ final class CameraModel: NSObject, ObservableObject {
 extension CameraModel: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        var img = CIImage(cvPixelBuffer: pb)
-        let target: CGFloat = 1080
-        if img.extent.height > target {
-            let s = target / img.extent.height
-            img = img.transformed(by: CGAffineTransform(scaleX: s, y: s))
-        }
-        img = Filters.apply(currentParams(), to: img)
-        guard let cg = ciContext.createCGImage(img, from: img.extent.integral) else { return }
-        DispatchQueue.main.async { self.frames.image = cg }
+        renderer?.push(CIImage(cvPixelBuffer: pb))
     }
 }
 
